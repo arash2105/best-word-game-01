@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPLICE — the word-chain game</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family: 'Courier New', Courier, monospace;
+    background: linear-gradient(160deg,#14122b 0%,#1e1b3a 55%,#251d46 100%);
+    color:#e8e6ff;
+    display:flex; align-items:center; justify-content:center;
+    min-height:100vh; padding:12px; overflow-x:hidden;
+  }
+  #app { width:100%; max-width:560px; }
+
+  /* ---------- shared ---------- */
+  .screen { display:none; }
+  .screen.active { display:block; animation:fadein .3s ease; }
+  @keyframes fadein { from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;} }
+
+  .tiles { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin:10px 0; }
+  .tile {
+    min-width:40px; height:48px; padding:0 6px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:26px; font-weight:bold; text-transform:uppercase;
+    border-radius:8px;
+    background:#2b2850; border:2px solid #4a4580;
+    box-shadow:0 3px 0 #1a1836;
+    animation:pop .18s ease;
+  }
+  @keyframes pop { from{transform:scale(.5); opacity:0;} to{transform:scale(1); opacity:1;} }
+  .tile.ol { background:#3a2050; border-color:#c04fd0; color:#ff9df0; box-shadow:0 3px 0 #2a1440, 0 0 12px #c04fd066; }
+  .tile.cur { background:#1f3a4a; border-color:#34e0d0; color:#8ef5ea; box-shadow:0 3px 0 #14303a, 0 0 14px #34e0d055; }
+  .tile.caret { border-style:dashed; opacity:.6; }
+
+  button {
+    font-family:inherit; font-size:16px; font-weight:bold;
+    color:#e8e6ff; background:#34e0d0; color:#0e2733;
+    border:none; border-radius:10px; padding:12px 26px;
+    cursor:pointer; box-shadow:0 4px 0 #1a7f76;
+    transition:transform .08s;
+  }
+  button:active { transform:translateY(3px); box-shadow:0 1px 0 #1a7f76; }
+  button.ghost { background:#2b2850; color:#c9c6f5; box-shadow:0 4px 0 #1a1836; border:1px solid #4a4580; }
+  button.danger { background:#ff5d8f; color:#3a0e20; box-shadow:0 4px 0 #a02850; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+
+  .title {
+    font-size:56px; font-weight:bold; letter-spacing:8px; text-align:center;
+    color:#34e0d0; text-shadow:0 0 18px #34e0d088, 0 0 40px #34e0d033;
+    margin:6px 0;
+  }
+  .subtitle { text-align:center; color:#c9c6f5; font-size:14px; margin-bottom:14px; }
+
+  /* ---------- start screen ---------- */
+  #demo-box {
+    background:#1a1836cc; border:1px solid #4a4580; border-radius:12px;
+    padding:12px; margin-bottom:16px; min-height:120px;
+  }
+  #demo-label { font-size:11px; color:#8a86c0; letter-spacing:2px; text-align:center; margin-bottom:6px; }
+  #rules { background:#1a1836aa; border-left:4px solid #ffcf5c; border-radius:0 10px 10px 0;
+           padding:12px 14px; font-size:14px; line-height:1.55; margin-bottom:16px; }
+  #rules b { color:#ffcf5c; }
+  #play-btn { display:block; margin:0 auto; font-size:20px; padding:14px 44px; }
+
+  /* ---------- game screen ---------- */
+  #hud { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
+         font-size:14px; margin-bottom:8px; }
+  .hud-chip { background:#1a1836; border:1px solid #4a4580; border-radius:8px; padding:6px 10px; }
+  .hud-chip b { color:#ffcf5c; }
+  #hearts { color:#ff5d8f; letter-spacing:2px; }
+  #timer-wrap { height:14px; background:#1a1836; border:1px solid #4a4580; border-radius:8px; overflow:hidden; margin-bottom:6px; }
+  #timer-bar { height:100%; width:100%; background:#34e0d0; transition:width .1s linear, background .3s; }
+  #timer-bar.warn { background:#ffcf5c; }
+  #timer-bar.crit { background:#ff5d8f; }
+
+  #prev-label, #typed-label { font-size:11px; letter-spacing:2px; color:#8a86c0; text-align:center; }
+  #typed-box { min-height:56px; }
+
+  #banner { min-height:22px; text-align:center; font-size:15px; font-weight:bold; margin:4px 0; }
+  #banner.good { color:#34e0d0; text-shadow:0 0 10px #34e0d066; }
+  #banner.great { color:#ffcf5c; text-shadow:0 0 12px #ffcf5c66; }
+  #banner.bad { color:#ff5d8f; }
+  #explain { min-height:36px; text-align:center; font-size:13px; color:#c9c6f5; line-height:1.4; margin-bottom:8px; padding:0 8px; }
+
+  #streak { text-align:center; font-size:13px; color:#ffcf5c; min-height:18px; margin-bottom:6px; }
+
+  #kb { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; margin-top:10px; }
+  #kb button {
+    padding:10px 0; font-size:17px; border-radius:8px;
+    background:#2b2850; color:#e8e6ff; box-shadow:0 3px 0 #1a1836; border:1px solid #4a4580;
+  }
+  #kb button.wide { grid-column:span 2; background:#34e0d0; color:#0e2733; border:none; }
+  #kb button.ghost { background:#3a2050; color:#ff9df0; }
+  #actions { display:flex; gap:8px; justify-content:center; margin-top:12px; }
+  #actions button { font-size:13px; padding:9px 14px; }
+
+  /* splice banner */
+  #splice-pop {
+    position:fixed; left:50%; top:34%; transform:translate(-50%,-50%) scale(0);
+    font-size:30px; font-weight:bold; letter-spacing:3px; pointer-events:none; z-index:50;
+    text-align:center;
+  }
+  #splice-pop.show { animation:spliceanim 1.4s ease forwards; }
+  @keyframes spliceanim {
+    0% { transform:translate(-50%,-50%) scale(0); opacity:0; }
+    18% { transform:translate(-50%,-50%) scale(1.15); opacity:1; }
+    30% { transform:translate(-50%,-50%) scale(1); }
+    80% { opacity:1; }
+    100% { transform:translate(-50%,-60%) scale(1); opacity:0; }
+  }
+  .spark { position:fixed; width:10px; height:10px; border-radius:50%; pointer-events:none; z-index:49;
+           animation:sparkfly .8s ease-out forwards; }
+  @keyframes sparkfly { to { transform:translate(var(--dx),var(--dy)) scale(0); opacity:0; } }
+
+  /* overlays */
+  .overlay {
+    position:fixed; inset:0; background:#14122bee; z-index:100;
+    display:none; align-items:center; justify-content:center; text-align:center; padding:20px;
+  }
+  .overlay.active { display:flex; animation:fadein .3s ease; }
+  .overlay h2 { font-size:36px; letter-spacing:4px; margin-bottom:10px; }
+  .overlay p { font-size:15px; color:#c9c6f5; line-height:1.6; margin-bottom:14px; max-width:420px; }
+  .overlay .big { font-size:22px; color:#ffcf5c; }
+
+  #level-toast {
+    position:fixed; top:18%; left:50%; transform:translateX(-50%);
+    background:#ffcf5c; color:#3a2c00; font-weight:bold; font-size:18px; letter-spacing:2px;
+    padding:10px 26px; border-radius:12px; z-index:60; display:none;
+    box-shadow:0 0 24px #ffcf5c88;
+  }
+  footer { text-align:center; font-size:11px; color:#6a66a0; margin-top:14px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ START SCREEN ============ -->
+  <div id="start-screen" class="screen active">
+    <div class="title">SPLICE</div>
+    <div class="subtitle">chain words by sharing a pair of letters</div>
+    <div id="demo-box">
+      <div id="demo-label">LIVE DEMO — a chain splicing itself</div>
+      <div class="tiles" id="demo-prev"></div>
+      <div class="tiles" id="demo-typed"></div>
+      <div id="demo-explain" style="text-align:center;font-size:12px;color:#34e0d0;min-height:16px;"></div>
+    </div>
+    <div id="rules">
+      <b>SPLICE</b> every word onto the last one: your word must contain a run of
+      <b>2+ letters</b> (like <b>ON</b>, <b>STE</b>, <b>ING</b>) that also appears
+      <b>anywhere</b> in the previous word.<br>
+      Longer overlaps = big bonuses. Streaks multiply your score.<br>
+      Beat the timer — 25 words to master the strand. 3 lives.
+    </div>
+    <button id="play-btn">▶ PLAY</button>
+    <footer>keyboard: type + Enter · mouse/touch: tap the keys below</footer>
+  </div>
+
+  <!-- ============ GAME SCREEN ============ -->
+  <div id="game-screen" class="screen">
+    <div id="hud">
+      <span class="hud-chip">SCORE <b id="score">0</b></span>
+      <span class="hud-chip">LEVEL <b id="level">1</b></span>
+      <span class="hud-chip">WORDS <b id="words-done">0</b>/25</span>
+      <span class="hud-chip" id="hearts">♥♥♥</span>
+    </div>
+    <div id="timer-wrap"><div id="timer-bar"></div></div>
+    <div id="streak"></div>
+    <div id="prev-label">PREVIOUS STRAND — find a shared pair of letters</div>
+    <div class="tiles" id="prev-word"></div>
+    <div id="typed-label">YOUR SPLICE — type a word containing one of its letter-pairs</div>
+    <div class="tiles" id="typed-word"></div>
+    <div id="banner"></div>
+    <div id="explain">Type a word that shares 2+ letters in a row with the strand above.</div>
+    <div id="kb"></div>
+    <div id="actions">
+      <button id="hint-btn" class="ghost">💡 HINT (−10)</button>
+      <button id="skip-btn" class="danger">⏭ SKIP (−1 ♥)</button>
+      <button id="quit-btn" class="ghost">MENU</button>
+    </div>
+  </div>
+</div>
+
+<div id="splice-pop"></div>
+<div id="level-toast"></div>
+
+<!-- overlays -->
+<div class="overlay" id="gameover-overlay">
+  <div>
+    <h2 style="color:#ff5d8f">STRAND BROKEN</h2>
+    <p id="gameover-text"></p>
+    <p class="big" id="gameover-score"></p>
+    <p id="gameover-best"></p>
+    <button id="retry-btn">↻ PLAY AGAIN</button>
+  </div>
+</div>
+<div class="overlay" id="win-overlay">
+  <div>
+    <h2 style="color:#ffcf5c">✦ STRAND MASTERED ✦</h2>
+    <p>You spliced 25 words and kept the chain alive. Extraordinary.</p>
+    <p class="big" id="win-score"></p>
+    <p id="win-best"></p>
+    <button id="win-retry-btn">↻ NEW STRAND</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ================= WORD LIST (embedded, offline) ================= */
+const RAW_WORDS = `about above action admire after again agree airport alarm album alert
+alien align alive allow alone along amber among anchor angel anger angle angry animal ankle
+answer antique apple argue arise armor army around arrive arrow artist aspect asset atlas
+attic audio audit avoid awake award aware bacon badge baker balance banana band bank banjo
+bargain barn basic basin batch beach beam bean bear beast beat beauty became become before
+begin behind being belly below bench berry beside better beyond bishop bitter blaze bleach
+blend bless blink block bloom board boast bolt bonus books boost booth border borrow bottle
+bottom bounce brain branch brass brave bread break breeze brick bride brief bright bring
+broad broke bronze brook brother brown brush build bunch burst butter cabin cable cactus
+camel camera canal candle canyon carbon career cargo carrot castle casual cattle caught
+cause cedar center chain chair chalk charm chart chase cheap check cheese chef cherry chess
+chest chief chill chin chose civil claim clamp clean clear clerk climb clock close cloth
+cloud coast coat cobalt coffee coin cold colon color comb comet common copper coral corner
+cotton could count course cover crack craft crash cream creek crest crime crisp cross crowd
+crown crush curl curve cycle daily dairy damage dance danger dark data date dawn deal dear
+death debut decal decay decor deed deep deer defend delay depth desk detail devil dial diet
+digit diner dinner ditch diver dizzy dock doctor dollar dolphin donor double doubt dough
+dozen draft drain drama dream dress drift drill drink drive drop drown drum dryer dusty
+eagle early earth easel eaten echo edge eight elbow elder elect eleven email ember empty
+enemy enjoy enter entry equal error event every exact exile exist exit extra fable face
+fact fade fail fair fall false family famous fancy farm fast fate fault favor fear feast
+feather fence fern fever fiber field fierce fifth fifty fight filter final finch finger
+fire first fish fist five flag flair flame flash fleet flesh flight float flock flood floor
+flour flute foam fold folk follow food fool foot force forest fork form fort forty found
+four frame free fresh friend frog front frost fruit fuel full funnel fuse gain galaxy
+garage garden gate gather gauge gear ghost giant gift ginger giraffe give glacier glade
+glass glide globe glow glove goal goat gold golf gone good grace grade grain grand grant
+grape graph grass grave gray great green greet grill grin grip groan groom ground group
+grow growth guard guess guest guide guitar habit hair half hall hand handle hang harbor
+hard harm hatch hate hawk hazel head heal heap heart heat hedge help herb hero hidden high
+hill hint hire hobby hold hole holiday hollow home honey honor hood hook hope horn horse
+hospital host hotel hour house hover human humble humor hunt hurry hurt husk hybrid icon
+ideal idle image impact import inch index ingot input insect inside instant into iron
+island issue item ivory jail jazz jeans jelly jewel joint joke jolly judge juice jump
+jungle jury just keen keep kettle kick kill kind king kiss kite knee knife knock knot know
+label labor lace lack lake lamb lamp land lane large laser last late laugh launch lava
+lawn layer lazy lead leaf leap learn lease leash least leave ledge left legal lemon lend
+length lens level lever liar light like limb lime line link lion list listen little live
+load loaf loan lobby local lock lodge loft logic lonely long look loop lord lose loss loud
+love lower loyal luck lump lunar lunch lung lurch lush lyric machine magic magnet maid mail
+main major make mall mammal mango manor maple marble march mark marsh mask mass master
+match math maybe mayor meadow meal mean measure meat medal media meet melon melt memo
+member memory mend menu mercy merge merit merry metal meter method might mild milk mill
+mind mine mint minor minus minute mirror miss mist mobile model modern modest module
+moment money monk month moon moral more morning mostly mother motor mount mouse mouth move`;
+
+const RAW_WORDS_2 = `movie much muffin mule multiple mumble mural muscle museum music must mutual mystery nail
+name napkin narrow nation native nature navy near neat neck need needle nephew nerve nest
+never news next nice niche night nine noble node noise noon normal north nose note nothing
+notice noun novel nuclear number nurse oasis oath object ocean odd offer office often okay
+old olive omega onion online onset open opera option orange orbit orchard order organ
+origin other otter ought ounce oval oven over oxide oyster pace pack page paid pain paint
+pair palace pale palm panel panic paper parade parcel parent park part pass past patch
+path patrol pattern pause pave peace peach peak pear pearl pebble pedal peel peer pencil
+penguin people pepper perch period permit person phase phone photo phrase piano pick
+picnic piece pier pile pilot pink pipe pistol pitch pity plain plan plane planet plank
+plant plate play plaza pledge plenty plow plug plum plunge poem point poison polar pole
+police pond pony pool poor porch port portion pose position post pouch pound power praise
+prank prayer press price pride prime print prism prize probe profit promise prompt proof
+proud prove prune public pull pulse pump punch pupil pure purple purpose push puzzle
+pyramid queen quest queue quick quiet quilt quite quiver quota quote rabbit race rack
+radar radio rail rain raise rally ramp ranch random range rank rapid rare reach read ready
+real reap rear rebel recall receipt record recycle red reef refer reform regal region
+regret regular reign reject relax relay remedy remote remove rent repair reply report
+rescue resort rest result retell return reveal review reward rhyme ribbon rice rich ride
+ridge rifle right rigid ring rinse riot ripe rise risk river road roast robe rock rocket
+rogue role roll roof room root rope rose rough round route rover royal rubber ruby rule
+rush rust saddle safe sail salad sale salmon salt same sample sand sash sauce save scale
+scan scarf scene scent school scoop scope score scout scrap screen script scroll seal
+search season seat second secret sector security seed seek seem seen seize seldom select
+sell senate send sense separate sequel serene serve settle shade shadow shaft shake shall
+shame shape share shark sharp shave shawl shear shed sheep sheet shelf shell shelter
+sheriff shine ship shirt shock shoe shoot shop shore short shot should shoulder shout
+shovel show shrimp shut shuttle sick side siege sigh sight sign signal silk silver similar
+simple since sing sink sister site skate sketch skill skirt skull slate sled sleep sleeve
+slice slide slogan slope slot slow small smart smile smoke smooth snake sneak snow soap
+soccer social sock sofa soft soil solar sold sole solid solo solve some song soon sore
+sorry sound soup sour south space spade spare spark speak spear special speed spell spend
+spice spider spine spiral spirit splash spoke sponge spoon sport spot spray spread spring
+sprout spruce squad square squeeze stack staff stage stain stair stamp stand star stare
+start state stay steak steal steam steel stem step stereo stick still sting stir stock
+stole stone stood stool stop store storm story stove strap straw stream street stretch
+strike string stripe stroke strong struggle stump style sugar suggest suit sulfur summer
+summit sun super supply sure surf surprise swan swap swarm swear sweat sweep sweet swell
+swift swim swing switch sword symbol syrup table tackle tail take tale talk tall tame tank
+tape target task taste tattoo taxi teach team tear tease teeth tell temper temple ten tend
+tennis tent term terrace test text than thank that thaw theater theft their them theme
+then theory there thick thief thigh thin thing think third thorn those though thread
+threat three throat throw thumb thunder ticket tide tidy tiger tight tile till timber time
+tiny tire title toad today toe together toilet token tomato tone tongue tonight tool tooth
+torch torn tornado total touch tour toward towel tower town toy trace track trade trail
+train tram trap travel tray treasure treat tree trek tremble trend trial tribe trick
+trigger trim trip troll trophy trout truck true trunk trust truth tube tulip tumble tune
+tunnel turbo turn turtle tutor twelve twenty twice twig twin twist two type typical ugly
+ultimate umbrella uncle under undo union unit until upon upper urban usage usual vacuum
+valid valley value valve vapor vault veil vein vendor venom vent venue verb verify vessel
+veteran veto view village vine vinyl violet violin virtue virus visa vision visit vital
+vivid vocal voice void volcano volt volume vote vow wagon waist wait wake walk wall walnut
+wand want ward warm warn warp wash wasp waste watch water wave weak wealth weapon wear
+weather weave web wedding wedge week weigh welcome well west whale wheat wheel when where
+which while whisk white whole wide widow width wife wild will wind window wine wing winter
+wipe wire wisdom wish wolf woman wonder wood wool word work world worry worth wound wrap
+wrist write wrong yard yarn yawn year yeast yell yellow yelp yes yield yoga young youth
+zeal zebra zenith zero zone`;
+// Extra everyday words players naturally try first (added by the session:
+///"hello", "dog", "game", "book" and friends were missing from the first list).
+const EXTRA_WORDS = `mom dad kid boy girl baby sky blue hot wet dry top run cook bake cake tea
+cup bed door ball doll pen key box bag hat eye ear leg arm back cry duck pig cow fox owl
+bee ant hello happy bird dog cat bad big sad fun game day man child city car bus boat
+book lucky easy new come see hear say ask cool low best fine glad mad ill hug sit`;
+const WORDS = [...new Set((RAW_WORDS + ' ' + RAW_WORDS_2 + ' ' + EXTRA_WORDS)
+  .split(/\s+/).filter(w => /^[a-z]{3,8}$/.test(w)))];
+
+
+/* ================= HELPERS ================= */
+const $ = id => document.getElementById(id);
+// longest contiguous run of letters shared by a and b
+function overlapRun(a, b) {
+  let best = '';
+  for (let i = 0; i < a.length; i++) {
+    for (let j = i + 2; j <= a.length; j++) {           // runs of 2+
+      const sub = a.slice(i, j);
+      if (sub.length > best.length && b.includes(sub)) best = sub;
+    }
+  }
+  return best;
+}
+// positions [start, end) of the longest shared run inside `word`
+function runSpan(word, other) {
+  const ov = overlapRun(word, other);
+  if (!ov) return null;
+  const at = word.indexOf(ov);
+  return at < 0 ? null : { start: at, end: at + ov.length, text: ov };
+}
+function hasPartner(w, minLen) {
+  return WORDS.some(x => x !== w && x.length >= minLen && overlapRun(w, x).length >= 2);
+}
+function candidates(prev, minLen, used) {
+  return WORDS.filter(x => x !== prev && !used.has(x) && x.length >= minLen
+                          && overlapRun(prev, x).length >= 2);
+}
+function shufflePick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+/* ================= STATE ================= */
+const LEVELS = 5, WORDS_PER_LEVEL = 5, GOAL = LEVELS * WORDS_PER_LEVEL; // 25
+let S = null;
+function freshState() {
+  return {
+    score: 0, level: 1, wordsDone: 0, lives: 3, streak: 0, bestStreak: 0,
+    prev: '', typed: '', used: new Set(),
+    timeLeft: 0, timeMax: 0, timer: null, playing: false, over: false
+  };
+}
+const minLenFor = lv => lv <= 2 ? 3 : (lv <= 4 ? 4 : 5);
+const timeFor  = lv => Math.max(14, 32 - 4 * lv);
+
+/* ================= START: pick a seed word ================= */
+function pickSeed() {
+  const pool = WORDS.filter(w => w.length === 4 && hasPartner(w, 3));
+  return shufflePick(pool);
+}
+
+/* ================= SCREENS ================= */
+function show(screen) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(screen).classList.add('active');
+}
+
+/* ================= START-SCREEN DEMO ================= */
+// The demo chain is built FROM the displayed seed word, so the shown splice
+// is always a real one (the model's draft built the chain from another seed,
+// which could display an empty overlap on the first frame).
+let demoTimer = null;
+function startDemo() {
+  stopDemo();
+  let demoPrev = pickSeed();
+  let chain = buildDemoChain(demoPrev);
+  let demoTyped = '';
+  const step = () => {
+    if (chain.length === 0) {
+      demoPrev = pickSeed();
+      chain = buildDemoChain(demoPrev);
+      demoTyped = '';
+    }
+    demoTyped += chain[0].charAt(demoTyped.length);
+    renderDemo(demoPrev, demoTyped, chain[0]);
+    if (demoTyped === chain[0]) {
+      $('demo-explain').textContent =
+        `splice: "${demoPrev}" → "${chain[0]}" share "${overlapRun(demoPrev, chain[0]).toUpperCase()}" ✓`;
+      demoPrev = chain.shift(); demoTyped = '';
+    } else {
+      $('demo-explain').textContent = '';
+    }
+  };
+  step();
+  demoTimer = setInterval(step, 170);
+}
+function buildDemoChain(seed) {
+  const chain = []; let prev = seed; const used = new Set([seed]);
+  for (let i = 0; i < 4; i++) {
+    const opts = candidates(prev, 3, used).filter(w => w.length <= 6);
+    if (!opts.length) break;
+    prev = shufflePick(opts); used.add(prev); chain.push(prev);
+  }
+  return chain;
+}
+function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; } }
+function renderDemo(prev, typed, target) {
+  // highlight exactly the letters of the shared run, by position
+  const spanPrev = runSpan(prev, target);
+  const spanTyped = runSpan(typed, prev);
+  $('demo-prev').innerHTML = [...prev].map((c, i) =>
+    `<div class="tile${spanPrev && i >= spanPrev.start && i < spanPrev.end ? ' ol' : ''}">${c}</div>`).join('');
+  $('demo-typed').innerHTML = [...typed].map((c, i) =>
+    `<div class="tile cur${spanTyped && i >= spanTyped.start && i < spanTyped.end ? ' ol' : ''}">${c}</div>`).join('');
+}
+
+
+/* ================= GAME FLOW ================= */
+function startGame() {
+  stopDemo();
+  S = freshState();
+  S.prev = pickSeed();
+  S.used.add(S.prev);
+  S.playing = true;
+  show('game-screen');
+  setFeedback('Type a word that shares 2+ letters in a row with the strand above.', '');
+  renderAll();
+  startTimer();
+}
+
+function startTimer() {
+  clearInterval(S.timer);
+  S.timeMax = timeFor(S.level);
+  S.timeLeft = S.timeMax;
+  S.timer = setInterval(tick, 100);
+  drawTimer();
+}
+function tick() {
+  S.timeLeft -= 0.1;
+  drawTimer();
+  if (S.timeLeft <= 0) {
+    clearInterval(S.timer);
+    S.streak = 0;
+    S.lives--;
+    renderHud();
+    if (S.lives <= 0) { endGame(false); return; }
+    setFeedback(`⏰ Time ran out — you lost a life (${S.lives} left). Same strand, fresh timer. Go!`, 'bad');
+    startTimer();
+  }
+}
+function drawTimer() {
+  const pct = Math.max(0, S.timeLeft / S.timeMax) * 100;
+  const bar = $('timer-bar');
+  bar.style.width = pct + '%';
+  bar.className = pct < 25 ? 'crit' : (pct < 55 ? 'warn' : '');
+}
+
+/* ---- input ---- */
+function pressKey(k) {
+  if (!S || !S.playing || S.over) return;
+  if (k === 'ENTER') { submit(); return; }
+  if (k === 'DEL') { S.typed = S.typed.slice(0, -1); renderTyped(); setFeedback('', ''); return; }
+  if (/^[a-z]$/.test(k) && S.typed.length < 8) {
+    S.typed += k;
+    renderTyped();
+    liveSpliceGlow();
+  }
+}
+function liveSpliceGlow() {
+  const ov = overlapRun(S.prev, S.typed);
+  renderPrev(); // lights the shared run on the strand itself
+  if (ov.length >= 2) {
+    setFeedback(`Splice live: "${ov.toUpperCase()}" connects to the strand — keep typing, then press ENTER.`, 'good');
+  } else {
+    setFeedback('No shared pair yet. Look for two letters in a row from the strand above.', '');
+  }
+}
+function submit() {
+  if (!S.typed) { setFeedback('Type a word first (3–8 letters).', 'bad'); return; }
+  const w = S.typed;
+  if (w === S.prev)            { reject('That is the same word — you must forge a NEW splice.'); return; }
+  if (S.used.has(w))           { reject(`"${w.toUpperCase()}" was already used this run. Fresh words only.`); return; }
+  if (w.length < minLenFor(S.level)) { reject(`Too short — level ${S.level} needs at least ${minLenFor(S.level)} letters.`); return; }
+  if (!WORDS.includes(w))      { reject(`"${w.toUpperCase()}" is not in the dictionary. Try another word.`); return; }
+  const ov = overlapRun(S.prev, w);
+  if (ov.length < 2)           { reject(`No splice: "${w.toUpperCase()}" shares no 2-letter run with "${S.prev.toUpperCase()}".`); return; }
+  accept(w, ov);
+}
+function reject(msg) { setFeedback('✗ ' + msg, 'bad'); }
+
+function accept(w, ov) {
+  clearInterval(S.timer);
+  S.used.add(w);
+  S.wordsDone++;
+  S.streak++;
+  S.bestStreak = Math.max(S.bestStreak, S.streak);
+  const base = w.length * 10, spliceBonus = ov.length * 10;
+  const mult = 1 + 0.25 * (S.streak - 1);
+  const pts = Math.round((base + spliceBonus) * mult);
+  S.score += pts;
+  const great = ov.length >= 3;
+
+  showSplicePop(S.prev, w, ov, great);
+  burst(great ? '#ffcf5c' : '#34e0d0');
+
+  let msg = `SPLICE! "${S.prev}" → "${w}" share "${ov.toUpperCase()}" — +${base} +${spliceBonus} overlap`;
+  if (S.streak > 1) msg += ` ×${mult.toFixed(2)} streak`;
+  msg += ` = +${pts} pts.`;
+  if (great) msg += ' Great overlap!';
+
+  S.prev = w;
+  S.typed = '';
+
+  // level up
+  const newLevel = Math.min(LEVELS, 1 + Math.floor(S.wordsDone / WORDS_PER_LEVEL));
+  if (newLevel > S.level) {
+    S.level = newLevel;
+    msg += ` LEVEL ${S.level}: ${(timeFor(S.level))}s per word, min ${minLenFor(S.level)} letters.`;
+    levelToast(S.level);
+  }
+
+  // win?
+  if (S.wordsDone >= GOAL) { renderAll(); endGame(true); return; }
+
+  setFeedback(msg, great ? 'great' : 'good');
+  renderAll();
+  deadEndCheck();
+  startTimer();
+}
+
+function deadEndCheck() {
+  if (!candidates(S.prev, minLenFor(S.level), S.used).length) {
+    const pool = WORDS.filter(w => !S.used.has(w) && w.length === 4 && hasPartner(w, minLenFor(S.level)));
+    const repl = shufflePick(pool.length ? pool : WORDS.filter(w => !S.used.has(w)));
+    S.prev = repl;
+    setFeedback(`The strand dead-ended, so it regenerated into "${repl.toUpperCase()}" — free of charge. Keep splicing!`, '');
+    renderAll();
+  }
+}
+
+function hint() {
+  if (!S || !S.playing || S.over) return;
+  const opts = candidates(S.prev, minLenFor(S.level), S.used);
+  if (!opts.length) { setFeedback('No hints available — the strand regenerated instead.', 'bad'); deadEndCheck(); return; }
+  S.score = Math.max(0, S.score - 10);
+  const w = shufflePick(opts);
+  setFeedback(`💡 Try a word starting with "${w.slice(0,2).toUpperCase()}…" (${w.length} letters, −10 pts).`, 'good');
+  renderHud();
+}
+function skip() {
+  if (!S || !S.playing || S.over) return;
+  clearInterval(S.timer);
+  S.lives--; S.streak = 0;
+  renderHud();
+  if (S.lives <= 0) { setFeedback('No lives left…', 'bad'); endGame(false); return; }
+  const opts = candidates(S.prev, minLenFor(S.level), S.used);
+  if (opts.length) S.prev = shufflePick(opts);
+  S.typed = '';
+  setFeedback(`⏭ Skipped for 1 life (${S.lives} left). New strand: "${S.prev.toUpperCase()}".`, 'bad');
+  renderAll();
+  deadEndCheck();
+  startTimer();
+}
+
+function endGame(won) {
+  S.over = true; S.playing = false;
+  clearInterval(S.timer);
+  let best = 0;
+  try { best = +(localStorage.getItem('splice-best') || 0); } catch (e) {}
+  if (S.score > best) { best = S.score; try { localStorage.setItem('splice-best', best); } catch (e) {} }
+  if (won) {
+    $('win-score').textContent = `FINAL SCORE: ${S.score}`;
+    $('win-best').textContent = `Personal best: ${best} · longest streak: ${S.bestStreak}`;
+    $('win-overlay').classList.add('active');
+  } else {
+    $('gameover-text').textContent =
+      `You spliced ${S.wordsDone} word${S.wordsDone === 1 ? '' : 's'} on level ${S.level}, ` +
+      `with a best streak of ${S.bestStreak}.`;
+    $('gameover-score').textContent = `FINAL SCORE: ${S.score}`;
+    $('gameover-best').textContent = `Personal best: ${best}`;
+    $('gameover-overlay').classList.add('active');
+  }
+}
+function closeOverlays() {
+  $('gameover-overlay').classList.remove('active');
+  $('win-overlay').classList.remove('active');
+}
+
+/* ================= RENDER ================= */
+function renderAll() { renderHud(); renderPrev(); renderTyped(); }
+function renderHud() {
+  $('score').textContent = S.score;
+  $('level').textContent = S.level;
+  $('words-done').textContent = S.wordsDone;
+  $('hearts').textContent = '♥'.repeat(S.lives) + '·'.repeat(Math.max(0, 3 - S.lives));
+  $('streak').textContent = S.streak >= 2 ? `🔥 STREAK ×${(1 + 0.25 * (S.streak - 1)).toFixed(2)} (${S.streak} in a row)` : '';
+  $('hint-btn').disabled = !S || !S.playing;
+  $('skip-btn').disabled = !S || !S.playing;
+}
+// The shared run lights up on the strand while you type, so the splice is
+// visible before you press ENTER (session addition, not in the model draft).
+function renderPrev() {
+  const span = S && S.typed ? runSpan(S.prev, S.typed) : null;
+  $('prev-word').innerHTML = [...S.prev].map((c, i) =>
+    `<div class="tile${span && i >= span.start && i < span.end ? ' ol' : ''}">${c}</div>`).join('');
+}
+function renderTyped() {
+  const span = S ? runSpan(S.typed, S.prev) : null;
+  const html = [...S.typed].map((c, i) =>
+    `<div class="tile cur${span && i >= span.start && i < span.end ? ' ol' : ''}">${c}</div>`).join('');
+  const caret = S.playing && !S.over ? `<div class="tile caret cur"></div>` : '';
+  $('typed-word').innerHTML = html + caret;
+}
+function setFeedback(main, cls) {
+  $('banner').textContent = main;
+  $('banner').className = cls;
+}
+function buildKeyboard() {
+  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  const kb = $('kb');
+  kb.innerHTML = '';
+  rows.forEach((row, i) => {
+    if (i === 2) kb.appendChild(mkKey('DEL', '⌫', 'ghost'));
+    [...row].forEach(c => kb.appendChild(mkKey(c, c.toUpperCase())));
+    if (i === 2) kb.appendChild(mkKey('ENTER', '⏎', 'wide'));
+  });
+}
+function mkKey(val, label, extra) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (extra) b.className = extra;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); pressKey(val); });
+  return b;
+}
+
+/* ================= FX ================= */
+function showSplicePop(prev, next, ov, great) {
+  const el = $('splice-pop');
+  el.innerHTML =
+    `<span style="color:#8a86c0">${prev.toUpperCase()}</span>` +
+    `<span style="color:${great ? '#ffcf5c' : '#34e0d0'}"> ⇒ ${next.toUpperCase()}</span><br>` +
+    `<span style="font-size:20px;color:${great ? '#ffcf5c' : '#34e0d0'}">SPLICE "${ov.toUpperCase()}"${great ? ' ★' : ''}</span>`;
+  el.classList.remove('show');
+  void el.offsetWidth;           // restart animation
+  el.classList.add('show');
+}
+function burst(color) {
+  for (let i = 0; i < 16; i++) {
+    const s = document.createElement('div');
+    s.className = 'spark';
+    s.style.background = color;
+    s.style.left = '50%'; s.style.top = '40%';
+    const ang = Math.random() * Math.PI * 2, d = 70 + Math.random() * 110;
+    s.style.setProperty('--dx', Math.cos(ang) * d + 'px');
+    s.style.setProperty('--dy', Math.sin(ang) * d + 'px');
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 850);
+  }
+}
+function levelToast(lv) {
+  const t = $('level-toast');
+  t.textContent = `LEVEL ${lv} — faster!`;
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 1800);
+}
+
+/* ================= WIRING ================= */
+$('play-btn').addEventListener('click', startGame);
+$('retry-btn').addEventListener('click', () => { closeOverlays(); startGame(); });
+$('win-retry-btn').addEventListener('click', () => { closeOverlays(); startGame(); });
+$('quit-btn').addEventListener('click', () => {
+  if (S) { clearInterval(S.timer); S.playing = false; }
+  show('start-screen'); startDemo();
+});
+$('hint-btn').addEventListener('click', hint);
+$('skip-btn').addEventListener('click', skip);
+
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if ($('start-screen').classList.contains('active')) {
+    if (k === 'enter' || k === ' ') { e.preventDefault(); startGame(); }
+    return;
+  }
+  if (document.querySelector('.overlay.active')) {
+    if (k === 'enter') { e.preventDefault(); closeOverlays(); startGame(); }
+    return;
+  }
+  if (k === 'enter')      { e.preventDefault(); pressKey('ENTER'); }
+  else if (k === 'backspace') { e.preventDefault(); pressKey('DEL'); }
+  else if (/^[a-z]$/.test(k)) pressKey(k);
+});
+
+buildKeyboard();
+startDemo();
+</script>
+</body>
+</html>
