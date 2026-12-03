@@ -8,6 +8,8 @@ Built for the [make.fun bounty "Build a Word Game People Want to Play"](https://
 
 Open `index.html` in any browser (double-click it). No install, no network, no accounts. Works offline. Keyboard and touch both work.
 
+Terminal version: run `node main.ts` (Node 22 or newer) — the same game on the command line, with its own word list and the same scoring, levels, lives and timer.
+
 ## Rules
 
 You are given a starting word (the *strand*). Every word you type must be a real dictionary word from the game's embedded list, 3–8 letters long, never repeated in the run — and it must **splice** onto the previous word: it has to contain a run of 2 or more letters (like `ON`, `STE`, `ING`) that also appears anywhere in the previous word. Longer shared runs score much more. Streaks multiply your score.
