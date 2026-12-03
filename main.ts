@@ -709,10 +709,45 @@ rl.on("line", (line: string) => {
   if (!game.finished) rl.prompt();
 });
 
-console.log("SPLICE — the word-chain game (terminal edition)");
-console.log("Every word must share 2+ letters in a row with the previous word.");
-console.log("Commands: hint (−10 pts) · skip (−1 life) · quit");
-game.prev = freshStrand();
-showStatus();
-armClock();
-rl.prompt();
+rl.on("close", () => {
+  // Input ended (Ctrl-D, or a pipe that ran dry): leave instead of waiting.
+  if (game.finished) return;
+  if (warnTimer) clearTimeout(warnTimer);
+  console.log("\nInput ended. Goodbye.");
+  setTimeout(() => process.exit(0), 50);
+});
+
+// When there is no terminal attached (a pipe, a file, or a closed stdin —
+// how an automated run invokes the game), play a full game on your own and
+// leave. An interactive game would wait for input forever, so it must never
+// be the behaviour of a non-terminal run.
+function runDemo(): void {
+  while (!game.finished && game.done < GOAL) {
+    const opts = optionsFor(game.prev, game.used, minLetters(game.level));
+    if (opts.length === 0) {
+      deadEndCheck();
+      if (optionsFor(game.prev, game.used, minLetters(game.level)).length === 0) break;
+      continue;
+    }
+    const word = opts[0];
+    const shared = longestSharedRun(game.prev, word);
+    if (shared.length < 2) break;
+    acceptWord(word, shared);
+  }
+  if (!game.finished) finishRun(false);
+}
+
+if (!process.stdin.isTTY) {
+  console.log("SPLICE — the word-chain game (terminal edition)");
+  console.log("No terminal attached, so here is a full game played on its own:");
+  game.prev = freshStrand();
+  runDemo();
+} else {
+  console.log("SPLICE — the word-chain game (terminal edition)");
+  console.log("Every word must share 2+ letters in a row with the previous word.");
+  console.log("Commands: hint (−10 pts) · skip (−1 life) · quit");
+  game.prev = freshStrand();
+  showStatus();
+  armClock();
+  rl.prompt();
+}
